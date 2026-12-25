@@ -34,7 +34,7 @@ This installs the `seq-mcp` command, which runs in one of three modes:
   script, or agent and print plain text. See [CLI](#cli) below.
 - **stdio** (`seq-mcp --stdio`) — the MCP client launches and manages the process, speaking
   JSON-RPC over stdin/stdout. Recommended for local single-user clients like Claude Code.
-- **HTTP** (`seq-mcp --http`): a long-running Streamable HTTP server on `http://localhost:5250/mcp`
+- **HTTP** (`seq-mcp --http`) — a long-running Streamable HTTP server on `http://localhost:5250/mcp`
   (override the address with `ASPNETCORE_URLS`) that clients connect to by URL. Use for Claude
   Desktop and other clients that connect by URL. It requires a shared bearer token: see
   [HTTP mode](#http-mode).
