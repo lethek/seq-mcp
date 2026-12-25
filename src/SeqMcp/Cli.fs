@@ -43,6 +43,8 @@ let specs =
         args = [ "filter" ]
         opts =
           [ opt "count" "Max events to return" "30"
+            opt "from" "ISO-8601 UTC window start" "24h ago"
+            opt "to" "ISO-8601 UTC window end" "now"
             opt "signal" "Saved signal id to scope to (from `signals`)" null ] }
       { name = "event"
         summary = "Full detail for a single event by its id."
@@ -174,7 +176,7 @@ let private toWork (p: ParsedCommand) : Result<SeqClient -> SeqConfig.SeqEnviron
     match p.spec.name with
     | "query" -> Ok(fun c e -> Commands.query c e env (arg 0) (flag "from") (flag "to") (flag "signal"))
     | "errors" -> flagInt p.flags "minutes" 30 |> Result.map (fun m c e -> Commands.recentErrors c e env m)
-    | "search" -> flagInt p.flags "count" 30 |> Result.map (fun n c e -> Commands.searchEvents c e env (arg 0) n (flag "signal"))
+    | "search" -> flagInt p.flags "count" 30 |> Result.map (fun n c e -> Commands.searchEvents c e env (arg 0) n (flag "from") (flag "to") (flag "signal"))
     | "event" -> Ok(fun c e -> Commands.getEvent c e env (arg 0))
     | "signals" -> Ok(fun c e -> Commands.listSignals c e env (flag "filter"))
     | "alerts" -> Ok(fun c e -> Commands.listAlerts c e env (flag "filter"))

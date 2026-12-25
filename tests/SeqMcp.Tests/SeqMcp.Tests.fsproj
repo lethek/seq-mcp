@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
@@ -11,6 +11,7 @@
     <Compile Include="SeqClientTests.fs" />
     <Compile Include="ToolsTests.fs" />
     <Compile Include="CliTests.fs" />
+    <Compile Include="HttpTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

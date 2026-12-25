@@ -1,7 +1,11 @@
 module SeqMcp.Program
 
 open System
+open System.Security.Cryptography
+open System.Text
+open System.Threading.Tasks
 open Microsoft.AspNetCore.Builder
+open Microsoft.AspNetCore.Http
 open Microsoft.Extensions.Configuration
 open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.Hosting
@@ -43,22 +47,59 @@ let private runStdio (args: string[]) =
         builder.Build().Run()
         0
 
-/// HTTP (Streamable HTTP) transport: long-running server the MCP client connects to by URL.
-let private runHttp (args: string[]) =
+/// True when the Authorization header is "Bearer <expected>". Both sides are hashed first,
+/// so the fixed-time comparison doesn't leak the token's length.
+let private bearerMatches (expected: string) (header: string) =
+    let prefix = "Bearer "
+    let hash (s: string) = SHA256.HashData(Encoding.UTF8.GetBytes s)
+
+    not (isNull header)
+    && header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+    && CryptographicOperations.FixedTimeEquals(hash (header.Substring(prefix.Length).Trim()), hash expected)
+
+/// Build the HTTP (Streamable HTTP) app: MCP at /mcp behind a shared bearer token
+/// (MCP_AUTH_TOKEN), and an unauthenticated /healthz for probes. Fails without a token.
+/// Stateless, so no session state is kept between requests.
+let buildHttpApp (args: string[]) : Result<WebApplication, string> =
     let builder = WebApplication.CreateBuilder(args)
 
-    match tryConfigureSeq builder.Services builder.Configuration with
+    match builder.Configuration["MCP_AUTH_TOKEN"] with
+    | token when String.IsNullOrWhiteSpace token ->
+        Error "MCP_AUTH_TOKEN is required in HTTP mode. Set it to the bearer token clients must send."
+    | token ->
+        let token = token.Trim()
+
+        tryConfigureSeq builder.Services builder.Configuration
+        |> Result.map (fun () ->
+            builder.Services
+                .AddMcpServer()
+                .WithHttpTransport(fun o -> o.Stateless <- true)
+                .WithTools<SeqTools>()
+            |> ignore
+
+            let app = builder.Build()
+
+            app.Use(
+                Func<HttpContext, RequestDelegate, Task>(fun ctx next ->
+                    if ctx.Request.Path = PathString "/healthz"
+                       || bearerMatches token (string ctx.Request.Headers.Authorization) then
+                        next.Invoke ctx
+                    else
+                        ctx.Response.StatusCode <- StatusCodes.Status401Unauthorized
+                        ctx.Response.Headers.WWWAuthenticate <- "Bearer"
+                        Task.CompletedTask)
+            )
+            |> ignore
+
+            app.MapGet("/healthz", Func<string>(fun () -> "ok")) |> ignore
+            app.MapMcp("/mcp") |> ignore
+            app)
+
+/// HTTP transport: long-running server the MCP client connects to by URL.
+let private runHttp (args: string[]) =
+    match buildHttpApp args with
     | Error msg -> failConfig msg
-    | Ok() ->
-        builder.Services
-            .AddMcpServer()
-            .WithHttpTransport()
-            .WithTools<SeqTools>()
-        |> ignore
-
-        let app = builder.Build()
-        app.MapMcp() |> ignore
-
+    | Ok app ->
         // Default the listen address to :5250 for local/dev use; respect an explicit
         // ASPNETCORE_URLS when the host sets one.
         match Environment.GetEnvironmentVariable "ASPNETCORE_URLS" with

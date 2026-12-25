@@ -1,0 +1,11 @@
+.git
+.github
+.claude
+**/bin
+**/obj
+dist
+mcpb
+tests
+docs
+Dockerfile
+.dockerignore

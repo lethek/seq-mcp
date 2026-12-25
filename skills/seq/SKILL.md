@@ -10,7 +10,7 @@ Run `seq-mcp` through Bash. Each call is a one-shot process: output goes to stdo
 ```sh
 seq-mcp query "select count(*) as Count from stream group by @Level"   # --from/--to ISO-8601 UTC (default last 24h), --signal <id>
 seq-mcp errors --minutes 30                                            # latest Error/Fatal (up to 20)
-seq-mcp search "@Exception like '%timeout%'" --count 30                # --signal <id>
+seq-mcp search "@Exception like '%timeout%'" --count 30                # --from/--to ISO-8601 UTC (default last 24h), --signal <id>
 seq-mcp event <id>                                                     # full detail: message, exception, properties
 seq-mcp signals --filter <substring>
 seq-mcp alerts --filter <substring>

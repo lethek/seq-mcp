@@ -12,7 +12,9 @@ open System.Globalization
 open System.Threading.Tasks
 open SeqMcp.SeqConfig
 
-let private parseDate (s: string) =
+/// Parse an optional ISO-8601 bound. Blank is None; text that doesn't parse throws,
+/// so a typo fails the command instead of silently falling back to the default window.
+let private parseDate (name: string) (s: string) =
     if String.IsNullOrWhiteSpace s then
         None
     else
@@ -24,7 +26,13 @@ let private parseDate (s: string) =
             )
         with
         | true, dt -> Some dt
-        | _ -> None
+        | _ -> failwith $"Invalid '{name}' value '{s}'. Use an ISO-8601 UTC time, e.g. 2026-01-02T03:04:05Z."
+
+/// The [from, to] window: 'to' defaults to now, and 'from' to 24 hours before 'to'.
+let private window (from: string) (to_: string) =
+    let rangeEnd = parseDate "to" to_ |> Option.defaultValue DateTime.UtcNow
+    let rangeStart = parseDate "from" from |> Option.defaultValue (rangeEnd.AddHours(-24.0))
+    rangeStart, rangeEnd
 
 let private optional (s: string) =
     if String.IsNullOrWhiteSpace s then None else Some s
@@ -38,15 +46,12 @@ let private inEnvironment (envs: SeqEnvironments) (environment: string) (call: S
     | Ok env -> call env
     | Error msg -> Task.FromException<string>(System.Exception msg)
 
-/// Run a Seq SQL query. Time window defaults to the last 24 hours; pass ISO-8601
-/// UTC 'from'/'to' to override. Optionally scope to a saved signal id.
+/// Run a Seq SQL query. Time window defaults to the 24 hours before 'to' (now);
+/// pass ISO-8601 UTC 'from'/'to' to override. Optionally scope to a saved signal id.
 let query (client: SeqClient) (envs: SeqEnvironments) (environment: string) (sql: string) (from: string) (to_: string) (signal: string) : Task<string> =
     inEnvironment envs environment (fun env ->
         task {
-            let rangeStart =
-                parseDate from |> Option.defaultValue (DateTime.UtcNow.AddHours(-24.0))
-
-            let rangeEnd = parseDate to_ |> Option.defaultValue DateTime.UtcNow
+            let rangeStart, rangeEnd = window from to_
             let! r = client.QueryAsync(env, sql, optional signal, Some rangeStart, Some rangeEnd)
             return Render.result r
         })
@@ -66,13 +71,15 @@ let recentErrors (client: SeqClient) (envs: SeqEnvironments) (environment: strin
         })
 
 /// Search events by a Seq filter expression, newest first. Time window defaults
-/// to the last 24 hours. Optionally scope to a saved signal id.
-let searchEvents (client: SeqClient) (envs: SeqEnvironments) (environment: string) (filter: string) (count: int) (signal: string) : Task<string> =
+/// to the last 24 hours; pass ISO-8601 UTC 'from'/'to' to override. Optionally
+/// scope to a saved signal id.
+let searchEvents (client: SeqClient) (envs: SeqEnvironments) (environment: string) (filter: string) (count: int) (from: string) (to_: string) (signal: string) : Task<string> =
     inEnvironment envs environment (fun env ->
         task {
             let count = if count <= 0 || count > 100 then 30 else count
-            let rangeStart = DateTime.UtcNow.AddHours(-24.0)
-            let! events = client.EventsAsync(env, filter, count, optional signal, Some rangeStart, Some DateTime.UtcNow)
+
+            let rangeStart, rangeEnd = window from to_
+            let! events = client.EventsAsync(env, filter, count, optional signal, Some rangeStart, Some rangeEnd)
             return Render.events events
         })
 

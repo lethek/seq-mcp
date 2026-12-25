@@ -41,15 +41,17 @@ type SeqTools(client: SeqClient, envs: SeqConfig.SeqEnvironments) =
         ) : Task<string> =
         run (fun () -> Commands.recentErrors client envs environment minutes)
 
-    [<McpServerTool; Description("Search log events with a Seq filter expression (e.g. \"@Exception like '%timeout%'\" or \"StatusCode = 500\"). Returns compact Id · Time · Level · Message lines, newest first; pass an Id to get_event for full detail. Optionally scope to a saved signal id (from list_signals). Time window defaults to the last 24 hours.")>]
+    [<McpServerTool; Description("Search log events with a Seq filter expression (e.g. \"@Exception like '%timeout%'\" or \"StatusCode = 500\"). Returns compact Id · Time · Level · Message lines, newest first; pass an Id to get_event for full detail. Optionally scope to a saved signal id (from list_signals). Time window defaults to the last 24 hours; pass ISO-8601 UTC 'from'/'to' to override.")>]
     member _.SearchEvents
         (
             [<Description("Seq filter expression, e.g. \"@Level = 'Warning' and Elapsed > 1000\"")>] filter: string,
             [<Description("Maximum number of events to return. Defaults to 30."); Optional; DefaultParameterValue(30)>] count: int,
+            [<Description("Optional ISO-8601 UTC start of the time window. Defaults to 24h ago."); Optional; DefaultParameterValue(null: string)>] from: string,
+            [<Description("Optional ISO-8601 UTC end of the time window. Defaults to now."); Optional; DefaultParameterValue(null: string)>] ``to``: string,
             [<Description("Optional saved signal id (e.g. 'signal-123') to scope the search to. From list_signals."); Optional; DefaultParameterValue(null: string)>] signal: string,
             [<Description("Which configured Seq environment to query (e.g. 'prod', 'local'). Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
         ) : Task<string> =
-        run (fun () -> Commands.searchEvents client envs environment filter count signal)
+        run (fun () -> Commands.searchEvents client envs environment filter count from ``to`` signal)
 
     [<McpServerTool; Description("Get full detail for a single event by its id (the Id field from recent_errors / search_events): rendered message, exception/stack trace, and all properties.")>]
     member _.GetEvent
