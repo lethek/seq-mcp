@@ -96,3 +96,25 @@ let ``search_events defaults to the last 24 hours`` () =
     let ``to`` = dateParam "toDateUtc" query
     Assert.InRange(``to``, before, after)
     Assert.InRange(from, before.AddHours -24.0, after.AddHours -24.0)
+
+[<Fact>]
+let ``search_events with only 'to' takes the 24 hours before it`` () =
+    let query = searchQuery null "2026-01-03T00:00:00Z"
+    Assert.Equal(System.DateTime(2026, 1, 2, 0, 0, 0, System.DateTimeKind.Utc), dateParam "fromDateUtc" query)
+    Assert.Equal(System.DateTime(2026, 1, 3, 0, 0, 0, System.DateTimeKind.Utc), dateParam "toDateUtc" query)
+
+[<Fact>]
+let ``seq_query with only 'to' takes the 24 hours before it`` () =
+    let handler = new QueryRecordingHandler()
+    let tools = SeqTools(new SeqClient(new HttpClient(handler)), envs)
+    tools.SeqQuery("select 1", null, "2026-01-03T00:00:00Z", null, null).GetAwaiter().GetResult() |> ignore
+    let query = List.exactlyOne handler.Queries
+    Assert.Equal(System.DateTime(2026, 1, 2, 0, 0, 0, System.DateTimeKind.Utc), dateParam "rangeStartUtc" query)
+
+[<Fact>]
+let ``search_events rejects an unparseable 'from' without calling Seq`` () =
+    let handler = new QueryRecordingHandler()
+    let tools = SeqTools(new SeqClient(new HttpClient(handler)), envs)
+    let text = tools.SearchEvents("x", 10, "last tuesday", null, null, null).GetAwaiter().GetResult()
+    Assert.Empty handler.Queries
+    Assert.Contains("Invalid 'from' value 'last tuesday'", text)

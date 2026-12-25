@@ -55,7 +55,7 @@ let private bearerMatches (expected: string) (header: string) =
 
     not (isNull header)
     && header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-    && CryptographicOperations.FixedTimeEquals(hash (header.Substring prefix.Length), hash expected)
+    && CryptographicOperations.FixedTimeEquals(hash (header.Substring(prefix.Length).Trim()), hash expected)
 
 /// Build the HTTP (Streamable HTTP) app: MCP at /mcp behind a shared bearer token
 /// (MCP_AUTH_TOKEN), and an unauthenticated /healthz for probes. Fails without a token.

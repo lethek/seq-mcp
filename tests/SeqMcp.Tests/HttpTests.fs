@@ -15,7 +15,7 @@ let private args (authToken: string option) =
     [| yield "--Seq:ServerUrl=http://seq.invalid"
        match authToken with
        | Some t -> yield $"--MCP_AUTH_TOKEN={t}"
-       | None -> () |]
+       | None -> yield "--MCP_AUTH_TOKEN=" |] // overrides any MCP_AUTH_TOKEN in the test's environment
 
 /// Start the HTTP app on a free loopback port, run the test against its base URL, then stop it.
 let private withServer (test: HttpClient -> Task) : Task =
@@ -84,6 +84,14 @@ let ``mcp with the token but not as a bearer scheme is 401`` () =
         task {
             let! response = client.SendAsync(initialize (Some token))
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode)
+        })
+
+[<Fact>]
+let ``extra spaces after Bearer are accepted`` () =
+    withServer (fun client ->
+        task {
+            let! response = client.SendAsync(initialize (Some $"Bearer   {token}"))
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode)
         })
 
 [<Fact>]
