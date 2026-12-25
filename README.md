@@ -11,7 +11,7 @@ raw JSON to keep token usage low.
 |------|-------------|
 | `seq_query(sql, from?, to?, signal?, environment?)` | Run a Seq SQL query. Supports aggregates/grouping, e.g. `select count(*) as Count from stream group by @Level`. `from`/`to` are optional ISO-8601 UTC bounds (default: last 24h). Optionally scope to a saved `signal` id. Results capped at 100 rows. |
 | `recent_errors(minutes?, environment?)` | Most recent Error/Fatal events (up to 20) as `Id · Time · Level · Message` lines, newest first (default: last 30 min). |
-| `search_events(filter, count?, signal?, environment?)` | Events matching a Seq filter expression (e.g. `@Exception like '%timeout%'`), newest first (default: 30, last 24h). Optionally scope to a saved `signal` id. |
+| `search_events(filter, count?, from?, to?, signal?, environment?)` | Events matching a Seq filter expression (e.g. `@Exception like '%timeout%'`), newest first (default: 30). `from`/`to` are optional ISO-8601 UTC bounds (default: last 24h). Optionally scope to a saved `signal` id. |
 | `get_event(id, environment?)` | Full detail for one event (the `Id` from the list tools): rendered message, exception/stack trace, and all properties. |
 | `list_signals(nameFilter?, environment?)` | Saved signals as `Id · Title` lines; the `Id` can scope `seq_query`/`search_events`. Pass a name substring to narrow the list. |
 | `list_alerts(nameFilter?, environment?)` | Configured alerts as `Id · Title` lines (with a `[disabled]` marker). Pass a name substring to narrow; the `Id` can be passed to `get_alert`. |
@@ -26,15 +26,18 @@ Every tool takes an optional `environment` (see [Configuration](#configuration))
 dotnet tool install -g SeqMcp
 ```
 
+It needs the .NET 10 runtime or later.
+
 This installs the `seq-mcp` command, which runs in one of three modes:
 
 - **CLI** (`seq-mcp <command>`, the default with no flags) — run a single query from a shell,
   script, or agent and print plain text. See [CLI](#cli) below.
 - **stdio** (`seq-mcp --stdio`) — the MCP client launches and manages the process, speaking
   JSON-RPC over stdin/stdout. Recommended for local single-user clients like Claude Code.
-- **HTTP** (`seq-mcp --http`) — a long-running Streamable HTTP server on `http://localhost:5250`
-  (override with `ASPNETCORE_URLS`) that clients connect to by URL. Use for Claude Desktop and
-  other clients that connect by URL.
+- **HTTP** (`seq-mcp --http`) — a long-running Streamable HTTP server on `http://localhost:5250/mcp`
+  (override the address with `ASPNETCORE_URLS`) that clients connect to by URL. Use for Claude
+  Desktop and other clients that connect by URL. It requires a shared bearer token: see
+  [HTTP mode](#http-mode).
 
 On Windows machines where Defender attack surface reduction rules block global tool launchers,
 don't install globally: see [Windows with Defender attack surface reduction rules](#windows-with-defender-attack-surface-reduction-rules).
@@ -119,15 +122,16 @@ claude mcp add seq -s user -e SEQ__ENVIRONMENTS__PROD__SERVERURL=https://seq.exa
 - To upgrade, change the version in the config (`claude mcp remove seq -s user`, then add it again
   with the new version) instead of running `dotnet tool update`.
 
-HTTP, run the server yourself, then point Claude at the URL:
+HTTP, run the server yourself, then point Claude at the URL with the same token:
 
 ```sh
 # in one terminal
 SEQ__ENVIRONMENTS__PROD__SERVERURL=https://seq.example.com \
 SEQ__ENVIRONMENTS__PROD__APIKEY=your-api-key \
+MCP_AUTH_TOKEN=your-shared-token \
 seq-mcp --http
 # in another
-claude mcp add --transport http seq http://localhost:5250
+claude mcp add --transport http seq http://localhost:5250/mcp --header "Authorization: Bearer your-shared-token"
 ```
 
 ### Use with Claude Code via the CLI (no MCP server)
@@ -181,10 +185,38 @@ The matching permission rule is `Bash(dotnet tool execute SeqMcp@0.3.0:*)`.
   "mcpServers": {
     "seq": {
       "type": "http",
-      "url": "http://localhost:5250"
+      "url": "http://localhost:5250/mcp",
+      "headers": { "Authorization": "Bearer your-shared-token" }
     }
   }
 }
+```
+
+## HTTP mode
+
+HTTP mode serves MCP at `/mcp`. Every request there must carry
+`Authorization: Bearer <token>`, where the token is the `MCP_AUTH_TOKEN` environment variable.
+Requests without it, or with a different token, get `401`. The server refuses to start in HTTP
+mode when `MCP_AUTH_TOKEN` is unset. `GET /healthz` answers `ok` without a token, for liveness and
+readiness probes. The server is stateless: it keeps no MCP session between requests.
+
+stdio and CLI modes don't use the token.
+
+**Upgrading from 0.3.x:** HTTP clients must change their URL from `/` to `/mcp` and send the bearer
+token.
+
+### Container image
+
+The image `ghcr.io/lethek/seq-mcp` runs HTTP mode on port `5250` as the non-root user `65532:65532`.
+A push to `main` publishes `:main` and `:sha-<short>`, and a `v*.*.*` tag publishes the version
+tags and `:latest`.
+
+```sh
+docker run -p 5250:5250 \
+  -e MCP_AUTH_TOKEN=your-shared-token \
+  -e SEQ__ENVIRONMENTS__PROD__SERVERURL=https://seq.example.com \
+  -e SEQ__ENVIRONMENTS__PROD__APIKEY=your-api-key \
+  ghcr.io/lethek/seq-mcp:main
 ```
 
 ## Claude Desktop extension (.mcpb)
@@ -220,7 +252,7 @@ This publishes the self-contained executable and writes `dist/seq-mcp.mcpb`. Pus
 dotnet build seq-mcp.sln -c Release
 dotnet run --project src/SeqMcp -- --help          # CLI (default)
 dotnet run --project src/SeqMcp -- --stdio         # MCP over stdio
-dotnet run --project src/SeqMcp -- --http          # MCP over HTTP
+MCP_AUTH_TOKEN=dev dotnet run --project src/SeqMcp -- --http   # MCP over HTTP
 ```
 
 ## License

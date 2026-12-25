@@ -66,13 +66,18 @@ let recentErrors (client: SeqClient) (envs: SeqEnvironments) (environment: strin
         })
 
 /// Search events by a Seq filter expression, newest first. Time window defaults
-/// to the last 24 hours. Optionally scope to a saved signal id.
-let searchEvents (client: SeqClient) (envs: SeqEnvironments) (environment: string) (filter: string) (count: int) (signal: string) : Task<string> =
+/// to the last 24 hours; pass ISO-8601 UTC 'from'/'to' to override. Optionally
+/// scope to a saved signal id.
+let searchEvents (client: SeqClient) (envs: SeqEnvironments) (environment: string) (filter: string) (count: int) (from: string) (to_: string) (signal: string) : Task<string> =
     inEnvironment envs environment (fun env ->
         task {
             let count = if count <= 0 || count > 100 then 30 else count
-            let rangeStart = DateTime.UtcNow.AddHours(-24.0)
-            let! events = client.EventsAsync(env, filter, count, optional signal, Some rangeStart, Some DateTime.UtcNow)
+
+            let rangeStart =
+                parseDate from |> Option.defaultValue (DateTime.UtcNow.AddHours(-24.0))
+
+            let rangeEnd = parseDate to_ |> Option.defaultValue DateTime.UtcNow
+            let! events = client.EventsAsync(env, filter, count, optional signal, Some rangeStart, Some rangeEnd)
             return Render.events events
         })
 

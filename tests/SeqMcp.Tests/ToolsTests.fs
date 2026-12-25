@@ -54,3 +54,45 @@ let ``unknown environment returns the error text without calling Seq`` () =
     let hosts, text = seqQuery "stage"
     Assert.Empty hosts
     Assert.Contains("Unknown environment 'stage'", text)
+
+/// Records each request's query string and answers with an empty event list.
+type private QueryRecordingHandler() =
+    inherit HttpMessageHandler()
+    member val Queries: string list = [] with get, set
+
+    override this.SendAsync(request: HttpRequestMessage, _: CancellationToken) : Task<HttpResponseMessage> =
+        this.Queries <- this.Queries @ [ System.Uri.UnescapeDataString request.RequestUri.Query ]
+
+        let response = new HttpResponseMessage(HttpStatusCode.OK)
+        response.Content <- new StringContent("[]", System.Text.Encoding.UTF8, "application/json")
+        Task.FromResult response
+
+let private searchQuery (from: string) (``to``: string) =
+    let handler = new QueryRecordingHandler()
+    let tools = SeqTools(new SeqClient(new HttpClient(handler)), envs)
+    tools.SearchEvents("@Level = 'Error'", 10, from, ``to``, null, null).GetAwaiter().GetResult() |> ignore
+    List.exactlyOne handler.Queries
+
+/// Pull a DateTime query parameter (e.g. fromDateUtc) out of a recorded query string.
+let private dateParam (name: string) (query: string) =
+    query.TrimStart('?').Split('&')
+    |> Array.pick (fun kv ->
+        match kv.Split('=', 2) with
+        | [| k; v |] when k = name -> Some(System.DateTime.Parse(v, null, System.Globalization.DateTimeStyles.RoundtripKind))
+        | _ -> None)
+
+[<Fact>]
+let ``search_events passes an explicit from/to to Seq`` () =
+    let query = searchQuery "2026-01-02T03:04:05Z" "2026-01-03T00:00:00Z"
+    Assert.Equal(System.DateTime(2026, 1, 2, 3, 4, 5, System.DateTimeKind.Utc), dateParam "fromDateUtc" query)
+    Assert.Equal(System.DateTime(2026, 1, 3, 0, 0, 0, System.DateTimeKind.Utc), dateParam "toDateUtc" query)
+
+[<Fact>]
+let ``search_events defaults to the last 24 hours`` () =
+    let before = System.DateTime.UtcNow
+    let query = searchQuery null null
+    let after = System.DateTime.UtcNow
+    let from = dateParam "fromDateUtc" query
+    let ``to`` = dateParam "toDateUtc" query
+    Assert.InRange(``to``, before, after)
+    Assert.InRange(from, before.AddHours -24.0, after.AddHours -24.0)
