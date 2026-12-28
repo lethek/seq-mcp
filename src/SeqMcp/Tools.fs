@@ -91,3 +91,71 @@ type SeqTools(client: SeqClient, envs: SeqConfig.SeqEnvironments) =
             [<Description("Which configured Seq environment to query (e.g. 'prod', 'local'). Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
         ) : Task<string> =
         run (fun () -> Commands.alertState client envs environment)
+
+/// MCP write front-end, registered only when SEQ__ALLOWWRITES=true. Covers signals,
+/// alerts, dashboards, saved queries and workspaces.
+[<McpServerToolType>]
+type SeqWriteTools(client: SeqClient, envs: SeqConfig.SeqEnvironments) =
+
+    let run (work: unit -> Task<string>) : Task<string> =
+        task {
+            try
+                return! work ()
+            with ex ->
+                return sprintf "Error: %s" ex.Message
+        }
+
+    [<McpServerTool(ReadOnly = true); Description("List signals, alerts, dashboards, saved queries or workspaces as Id · Title lines.")>]
+    member _.ListEntities
+        (
+            [<Description("One of: signal, alert, dashboard, query, workspace.")>] kind: string,
+            [<Description("Optional case-insensitive substring to filter titles."); Optional; DefaultParameterValue(null: string)>] nameFilter: string,
+            [<Description("Which configured Seq environment to use. Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
+        ) : Task<string> =
+        run (fun () -> Commands.listEntities client envs environment kind nameFilter)
+
+    [<McpServerTool(ReadOnly = true); Description("Get the full JSON of one signal, alert, dashboard, saved query or workspace. Omit 'id' to get the template for a new one. Call this before create_entity or update_entity.")>]
+    member _.GetEntity
+        (
+            [<Description("One of: signal, alert, dashboard, query, workspace.")>] kind: string,
+            [<Description("Entity id, e.g. 'signal-123'. Omit for the new-entity template."); Optional; DefaultParameterValue(null: string)>] id: string,
+            [<Description("Which configured Seq environment to use. Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
+        ) : Task<string> =
+        run (fun () -> Commands.getEntity client envs environment kind id)
+
+    [<McpServerTool(Destructive = false); Description("Create a signal, alert, dashboard, saved query or workspace from JSON. Start from get_entity with no id. Set OwnerId to null to share it, which is required when the server uses an API key.")>]
+    member _.CreateEntity
+        (
+            [<Description("One of: signal, alert, dashboard, query, workspace.")>] kind: string,
+            [<Description("The entity as a JSON object.")>] json: string,
+            [<Description("Which configured Seq environment to change. Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
+        ) : Task<string> =
+        run (fun () -> Commands.createEntity client envs environment kind json)
+
+    [<McpServerTool(Destructive = true); Description("Replace a signal, alert, dashboard, saved query or workspace. Send the complete JSON from get_entity with your changes; omitted fields are reset.")>]
+    member _.UpdateEntity
+        (
+            [<Description("One of: signal, alert, dashboard, query, workspace.")>] kind: string,
+            [<Description("Entity id, e.g. 'signal-123'.")>] id: string,
+            [<Description("The complete entity as a JSON object.")>] json: string,
+            [<Description("Which configured Seq environment to change. Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
+        ) : Task<string> =
+        run (fun () -> Commands.updateEntity client envs environment kind id json)
+
+    [<McpServerTool(Destructive = true); Description("Permanently delete a signal, alert, dashboard, saved query or workspace.")>]
+    member _.DeleteEntity
+        (
+            [<Description("One of: signal, alert, dashboard, query, workspace.")>] kind: string,
+            [<Description("Entity id, e.g. 'signal-123'.")>] id: string,
+            [<Description("Which configured Seq environment to change. Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
+        ) : Task<string> =
+        run (fun () -> Commands.deleteEntity client envs environment kind id)
+
+    [<McpServerTool(Destructive = true); Description("Enable or disable an alert without changing the rest of it.")>]
+    member _.SetAlertEnabled
+        (
+            [<Description("The alert id, e.g. 'alert-123'.")>] id: string,
+            [<Description("true to enable, false to disable.")>] enabled: bool,
+            [<Description("Which configured Seq environment to change. Defaults to the configured default."); Optional; DefaultParameterValue(null: string)>] environment: string
+        ) : Task<string> =
+        run (fun () -> Commands.setAlertEnabled client envs environment id enabled)

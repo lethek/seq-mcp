@@ -15,11 +15,13 @@ open SeqMcp
 /// Build the environment registry from configuration and register it with the typed Seq
 /// HTTP client. The client carries no base address or default headers, so each request is
 /// routed and authenticated per environment. Shared by both the HTTP and stdio hosts.
-let private tryConfigureSeq (services: IServiceCollection) (config: IConfiguration) : Result<unit, string> =
+/// Returns whether the write tools should be registered too.
+let private tryConfigureSeq (services: IServiceCollection) (config: IConfiguration) : Result<bool, string> =
     SeqConfig.parse config
-    |> Result.map (fun envs ->
+    |> Result.bind (fun envs ->
         services.AddSingleton<SeqConfig.SeqEnvironments>(envs) |> ignore
-        services.AddHttpClient<SeqClient>() |> ignore)
+        services.AddHttpClient<SeqClient>() |> ignore
+        SeqConfig.allowWrites config)
 
 /// Config errors go to stderr (stdout is the JSON-RPC stream) and exit non-zero before the host is built.
 let private failConfig (msg: string) =
@@ -37,12 +39,15 @@ let private runStdio (args: string[]) =
 
     match tryConfigureSeq builder.Services builder.Configuration with
     | Error msg -> failConfig msg
-    | Ok() ->
-        builder.Services
-            .AddMcpServer()
-            .WithStdioServerTransport()
-            .WithTools<SeqTools>()
-        |> ignore
+    | Ok writes ->
+        let mcp =
+            builder.Services
+                .AddMcpServer()
+                .WithStdioServerTransport()
+                .WithTools<SeqTools>()
+
+        if writes then
+            mcp.WithTools<SeqWriteTools>() |> ignore
 
         builder.Build().Run()
         0
@@ -70,12 +75,15 @@ let buildHttpApp (args: string[]) : Result<WebApplication, string> =
         let token = token.Trim()
 
         tryConfigureSeq builder.Services builder.Configuration
-        |> Result.map (fun () ->
-            builder.Services
-                .AddMcpServer()
-                .WithHttpTransport(fun o -> o.Stateless <- true)
-                .WithTools<SeqTools>()
-            |> ignore
+        |> Result.map (fun writes ->
+            let mcp =
+                builder.Services
+                    .AddMcpServer()
+                    .WithHttpTransport(fun o -> o.Stateless <- true)
+                    .WithTools<SeqTools>()
+
+            if writes then
+                mcp.WithTools<SeqWriteTools>() |> ignore
 
             let app = builder.Build()
 

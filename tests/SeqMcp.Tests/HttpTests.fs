@@ -121,3 +121,56 @@ let ``mcp is no longer served at the root`` () =
             let! response = client.SendAsync request
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode)
         })
+
+/// The tool names a server started with these extra args offers.
+let private toolList (extra: string[]) =
+    task {
+        let app =
+            match Program.buildHttpApp (Array.append (args (Some token)) extra) with
+            | Ok app -> app
+            | Error msg -> failwith msg
+
+        app.Urls.Add "http://127.0.0.1:0"
+        do! app.StartAsync()
+
+        try
+            use client = new HttpClient(BaseAddress = Uri(Seq.head app.Urls), Timeout = TimeSpan.FromSeconds 10.0)
+            let request = initialize (Some $"Bearer {token}")
+
+            request.Content <-
+                new StringContent("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", Encoding.UTF8, "application/json")
+
+            let! response = client.SendAsync request
+            return! response.Content.ReadAsStringAsync()
+        finally
+            app.StopAsync().Wait(TimeSpan.FromSeconds 10.0) |> ignore
+            (app :> IAsyncDisposable).DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds 10.0) |> ignore
+    }
+
+let private writeToolNames =
+    [ "list_entities"; "get_entity"; "create_entity"; "update_entity"; "delete_entity"; "set_alert_enabled" ]
+
+[<Fact>]
+let ``write tools are not offered by default`` () : Task =
+    task {
+        let! body = toolList [| "--Seq:AllowWrites=" |]
+        Assert.Contains("\"seq_query\"", body)
+
+        for name in writeToolNames do
+            Assert.DoesNotContain($"\"{name}\"", body)
+    }
+
+[<Fact>]
+let ``write tools are offered when writes are allowed`` () : Task =
+    task {
+        let! body = toolList [| "--Seq:AllowWrites=true" |]
+
+        for name in writeToolNames do
+            Assert.Contains($"\"{name}\"", body)
+    }
+
+[<Fact>]
+let ``startup fails on an unrecognised AllowWrites value`` () =
+    match Program.buildHttpApp (Array.append (args (Some token)) [| "--Seq:AllowWrites=yes" |]) with
+    | Error msg -> Assert.Contains("SEQ__ALLOWWRITES", msg)
+    | Ok _ -> failwith "expected startup to fail"

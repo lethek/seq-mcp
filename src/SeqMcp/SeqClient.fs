@@ -18,20 +18,21 @@ type SeqClient(http: HttpClient) =
     let absoluteUrl (env: SeqEnvironment) (relativeUrl: string) =
         env.ServerUrl.TrimEnd('/') + "/" + relativeUrl
 
-    let buildRequest (env: SeqEnvironment) (relativeUrl: string) =
-        let req = new HttpRequestMessage(HttpMethod.Get, absoluteUrl env relativeUrl)
+    let buildRequest (env: SeqEnvironment) (method: HttpMethod) (relativeUrl: string) (json: string option) =
+        let req = new HttpRequestMessage(method, absoluteUrl env relativeUrl)
+        json |> Option.iter (fun j -> req.Content <- new StringContent(j, Text.Encoding.UTF8, "application/json"))
         env.ApiKey |> Option.iter (fun key -> req.Headers.Add("X-Seq-ApiKey", key))
         req
 
     let settingName (env: SeqEnvironment) (setting: string) =
         $"SEQ__ENVIRONMENTS__{env.Name.ToUpperInvariant()}__{setting}"
 
-    /// Issue a GET against the chosen environment and return the body, turning
+    /// Issue a request against the chosen environment and return the body, turning
     /// transport/HTTP failures into clear, actionable messages that name the environment.
-    let send (env: SeqEnvironment) (relativeUrl: string) : Task<string> =
+    let request (env: SeqEnvironment) (method: HttpMethod) (relativeUrl: string) (json: string option) : Task<string> =
         task {
             try
-                use req = buildRequest env relativeUrl
+                use req = buildRequest env method relativeUrl json
                 use! resp = http.SendAsync req
                 let! body = resp.Content.ReadAsStringAsync()
 
@@ -43,9 +44,13 @@ type SeqClient(http: HttpClient) =
                     | 403 ->
                         let apiKeySetting = settingName env "APIKEY"
 
+                        let permission =
+                            if method = HttpMethod.Get then "read permission"
+                            else "Write permission (an API key can only change shared items, where OwnerId is null)"
+
                         let hint =
                             if env.ApiKey.IsSome then
-                                $"The API key for environment '{env.Name}' was rejected, check the key is valid and has read permission."
+                                $"The API key for environment '{env.Name}' was rejected, check the key is valid and has {permission}."
                             else
                                 $"No API key is configured for environment '{env.Name}', set the {apiKeySetting} environment variable (this Seq server requires authentication)."
 
@@ -68,6 +73,12 @@ type SeqClient(http: HttpClient) =
                         (settingName env "SERVERURL")
                         ex.Message
         }
+
+    let send (env: SeqEnvironment) (relativeUrl: string) : Task<string> =
+        request env HttpMethod.Get relativeUrl None
+
+    let itemUrl (collection: string) (id: string) =
+        $"api/{collection}/{Uri.EscapeDataString id}"
 
     /// Run a Seq SQL query over an optional [rangeStartUtc, rangeEndUtc) window,
     /// optionally scoped to a saved signal.
@@ -158,3 +169,23 @@ type SeqClient(http: HttpClient) =
             let! body = send env url
             return JsonSerializer.Deserialize<Alert>(body, jsonOptions)
         }
+
+    /// Entity collections ('signals', 'alerts', ...) as raw JSON, so edits round-trip
+    /// every field, including ones this tool has no type for.
+    member _.ListEntitiesAsync(env: SeqEnvironment, collection: string) : Task<string> =
+        send env $"api/{collection}?shared=true"
+
+    member _.GetEntityAsync(env: SeqEnvironment, collection: string, id: string) : Task<string> =
+        send env (itemUrl collection id)
+
+    member _.GetTemplateAsync(env: SeqEnvironment, collection: string) : Task<string> =
+        send env $"api/{collection}/template"
+
+    member _.CreateEntityAsync(env: SeqEnvironment, collection: string, json: string) : Task<string> =
+        request env HttpMethod.Post $"api/{collection}" (Some json)
+
+    member _.UpdateEntityAsync(env: SeqEnvironment, collection: string, id: string, json: string) : Task<string> =
+        request env HttpMethod.Put (itemUrl collection id) (Some json)
+
+    member _.DeleteEntityAsync(env: SeqEnvironment, collection: string, id: string) : Task<string> =
+        request env HttpMethod.Delete (itemUrl collection id) None
