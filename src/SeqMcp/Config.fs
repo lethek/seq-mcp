@@ -83,6 +83,16 @@ let parse (config: IConfiguration) : Result<SeqEnvironments, string> =
         chooseDefault config byName
         |> Result.map (fun name -> { ByName = byName; Default = name }))
 
+/// Whether the write tools are offered (SEQ__ALLOWWRITES). Off unless set to 'true';
+/// any other non-blank value than 'true' or 'false' is a configuration error.
+let allowWrites (config: IConfiguration) : Result<bool, string> =
+    match nonBlank config["Seq:AllowWrites"] with
+    | None -> Ok false
+    | Some v ->
+        match System.Boolean.TryParse v with
+        | true, allow -> Ok allow
+        | _ -> Error $"SEQ__ALLOWWRITES must be 'true' or 'false', got '{v}'."
+
 let resolve (envs: SeqEnvironments) (requested: string option) : Result<SeqEnvironment, string> =
     let name = requested |> Option.bind nonBlank |> Option.map normalise |> Option.defaultValue envs.Default
     envs.ByName

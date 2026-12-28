@@ -18,6 +18,19 @@ seq-mcp alert <id>
 seq-mcp alert-state                                                    # alerts currently firing
 ```
 
+Changes to signals, alerts, dashboards, saved queries and workspaces need `SEQ__ALLOWWRITES=true`. Only make them when the user asks. `<kind>` is `signal`, `alert`, `dashboard`, `query` or `workspace`.
+
+```sh
+seq-mcp list <kind> --filter <substring>
+seq-mcp get <kind> <id>                 # full JSON
+seq-mcp template <kind>                 # JSON to start a new one from
+seq-mcp create <kind> -                 # JSON on stdin; use "OwnerId": null with an API key
+seq-mcp update <kind> <id> -            # complete JSON on stdin; omitted fields are reset
+seq-mcp delete <kind> <id>              # permanent
+seq-mcp alert-enable <id>
+seq-mcp alert-disable <id>
+```
+
 If `seq-mcp` isn't on the PATH or is blocked from starting (common on Windows machines with Defender attack surface reduction rules), run the same command through the signed `dotnet` host with a pinned version, keeping the `--` before the command: `dotnet tool execute SeqMcp@<version> --yes -- errors --minutes 30`. Use the version the user has pinned elsewhere (for example in their MCP config); if you can't find one, ask rather than guessing. Don't use `dnx`.
 
 Every command takes `--env <name>` to choose the Seq environment (for example `--env local`). Leave it off to use the configured default.

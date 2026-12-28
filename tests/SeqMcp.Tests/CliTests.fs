@@ -61,3 +61,11 @@ let ``non-numeric integer option fails the CLI`` () =
 [<Fact>]
 let ``zero is not a valid count`` () =
     Assert.Equal(1, Cli.run [| "search"; "x"; "--count"; "0" |])
+
+[<Fact>]
+let ``asciiJson is pure ASCII and keeps the value`` () =
+    let json = """{"Title":"Café 日本 🚀"}"""
+    let escaped = Cli.asciiJson json
+    Assert.True(Seq.forall System.Char.IsAscii escaped)
+    use doc = System.Text.Json.JsonDocument.Parse escaped
+    Assert.Equal("Café 日本 🚀", doc.RootElement.GetProperty("Title").GetString())

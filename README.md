@@ -20,6 +20,23 @@ raw JSON to keep token usage low.
 
 Every tool takes an optional `environment` (see [Configuration](#configuration)); the CLI takes the same as a global `--env <name>`.
 
+### Write tools
+
+The tools above only read. Set `SEQ__ALLOWWRITES=true` to also offer these, over MCP (stdio and HTTP) and the CLI. Anyone who can reach the server can then change and delete things in every configured environment.
+
+| Tool | CLI | Description |
+|------|-----|-------------|
+| `list_entities(kind, nameFilter?, environment?)` | `list <kind>` | `Id · Title` lines. |
+| `get_entity(kind, id?, environment?)` | `get <kind> <id>`, `template <kind>` | The full JSON, or the template for a new one when there is no `id`. |
+| `create_entity(kind, json, environment?)` | `create <kind> <json>` | Create from JSON. |
+| `update_entity(kind, id, json, environment?)` | `update <kind> <id> <json>` | Replace with the complete JSON; omitted fields are reset. |
+| `delete_entity(kind, id, environment?)` | `delete <kind> <id>` | Permanently delete. |
+| `set_alert_enabled(id, enabled, environment?)` | `alert-enable <id>`, `alert-disable <id>` | Enable or disable an alert. |
+
+`kind` is `signal`, `alert`, `dashboard`, `query` or `workspace`. In the CLI, `-` in place of `<json>` reads stdin.
+
+The Seq API key needs the Write permission. With an API key, create items as shared (`"OwnerId": null`); in testing against Seq 2026.1, Seq refused items owned by a user.
+
 ## Install
 
 ```sh

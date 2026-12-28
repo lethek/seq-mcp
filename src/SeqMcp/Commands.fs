@@ -9,6 +9,7 @@ module SeqMcp.Commands
 
 open System
 open System.Globalization
+open System.Text.Json.Nodes
 open System.Threading.Tasks
 open SeqMcp.SeqConfig
 
@@ -122,4 +123,78 @@ let alertState (client: SeqClient) (envs: SeqEnvironments) (environment: string)
         task {
             let! alerts = client.ListAlertsAsync env
             return Render.alertState alerts
+        })
+
+/// The entity kinds that can be managed, mapped to their Seq API collection. Anything
+/// else (API keys, users, settings, retention) is deliberately out of reach.
+let private collections =
+    Map.ofList
+        [ "signal", "signals"
+          "alert", "alerts"
+          "dashboard", "dashboards"
+          "query", "sqlqueries"
+          "workspace", "workspaces" ]
+
+let private withCollection
+    (envs: SeqEnvironments)
+    (environment: string)
+    (kind: string)
+    (call: SeqEnvironment -> string -> Task<string>)
+    : Task<string> =
+    inEnvironment envs environment (fun env ->
+        match collections |> Map.tryFind ((string kind).Trim().ToLowerInvariant()) with
+        | Some collection -> call env collection
+        | None ->
+            let known = collections |> Map.keys |> String.concat ", "
+            Task.FromException<string>(Exception $"Unknown kind '{kind}'. Use one of: {known}."))
+
+let private idOf (json: string) = string (JsonNode.Parse json).["Id"]
+
+/// Entities of one kind as Id · Title lines, optionally filtered by title substring.
+let listEntities (client: SeqClient) (envs: SeqEnvironments) (environment: string) (kind: string) (nameFilter: string) : Task<string> =
+    withCollection envs environment kind (fun env collection ->
+        task {
+            let! body = client.ListEntitiesAsync(env, collection)
+            return Render.entities nameFilter body
+        })
+
+/// The JSON of one entity or, with a blank id, the template a new one starts from.
+let getEntity (client: SeqClient) (envs: SeqEnvironments) (environment: string) (kind: string) (id: string) : Task<string> =
+    withCollection envs environment kind (fun env collection ->
+        match optional id with
+        | Some id -> client.GetEntityAsync(env, collection, id)
+        | None -> client.GetTemplateAsync(env, collection))
+
+let createEntity (client: SeqClient) (envs: SeqEnvironments) (environment: string) (kind: string) (json: string) : Task<string> =
+    withCollection envs environment kind (fun env collection ->
+        task {
+            let! body = client.CreateEntityAsync(env, collection, json)
+            return $"Created {kind} {idOf body}"
+        })
+
+/// Replace an entity with the given JSON; fields left out revert to Seq's defaults.
+let updateEntity (client: SeqClient) (envs: SeqEnvironments) (environment: string) (kind: string) (id: string) (json: string) : Task<string> =
+    withCollection envs environment kind (fun env collection ->
+        task {
+            let! _ = client.UpdateEntityAsync(env, collection, id, json)
+            return $"Updated {kind} {id}"
+        })
+
+let deleteEntity (client: SeqClient) (envs: SeqEnvironments) (environment: string) (kind: string) (id: string) : Task<string> =
+    withCollection envs environment kind (fun env collection ->
+        task {
+            let! _ = client.DeleteEntityAsync(env, collection, id)
+            return $"Deleted {kind} {id}"
+        })
+
+/// Enable or disable an alert, leaving the rest of its definition as it is.
+let setAlertEnabled (client: SeqClient) (envs: SeqEnvironments) (environment: string) (id: string) (enabled: bool) : Task<string> =
+    withCollection envs environment "alert" (fun env collection ->
+        task {
+            let! body = client.GetEntityAsync(env, collection, id)
+            let alert = JsonNode.Parse body
+            alert.["IsDisabled"] <- JsonValue.Create(not enabled)
+            let! _ = client.UpdateEntityAsync(env, collection, id, alert.ToJsonString())
+            let state = if enabled then "Enabled" else "Disabled"
+            return $"{state} alert {id}"
         })

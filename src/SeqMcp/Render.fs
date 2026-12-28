@@ -227,3 +227,18 @@ module internal Render =
 
                 sprintf "%s · %s · %s · %d occurrences · last check %s" a.Id a.Title status act.TotalOccurrences lastCheck)
             |> String.concat "\n"
+
+    /// Id · Title lines from a raw entity list, optionally filtered by title substring.
+    let entities (nameFilter: string) (json: string) : string =
+        use doc = JsonDocument.Parse json
+
+        let lines =
+            [ for e in doc.RootElement.EnumerateArray() do
+                  let title = e.GetProperty("Title").GetString()
+
+                  if String.IsNullOrWhiteSpace nameFilter
+                     || (string title).Contains(nameFilter, StringComparison.OrdinalIgnoreCase) then
+                      let id = e.GetProperty("Id").GetString()
+                      yield $"{id} · {title}" ]
+
+        if lines.IsEmpty then "No matches." else String.concat "\n" lines
