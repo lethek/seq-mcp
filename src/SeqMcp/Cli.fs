@@ -200,6 +200,24 @@ let private helpText () =
       "  seq-mcp --http         run as an MCP server over HTTP" ]
     |> String.concat "\n"
 
+/// Escape non-ASCII characters as \uXXXX. In JSON they only occur inside strings, so the
+/// value is unchanged, and the text survives any shell or console code page.
+let asciiJson (json: string) =
+    json |> String.collect (fun c -> if Char.IsAscii c then string c else $"\\u{int c:x4}")
+
+/// Windows consoles rarely default to UTF-8, and Windows PowerShell pipes text as ASCII.
+/// Either would corrupt an entity that is saved from `get` and sent back with `update`.
+let private printableJson (work: Task<string>) =
+    task {
+        let! json = work
+        return if OperatingSystem.IsWindows() then asciiJson json else json
+    }
+
+/// Read stdin as UTF-8 (or whatever its byte order mark says), not the console code page.
+let private readStdin () =
+    use reader = new IO.StreamReader(Console.OpenStandardInput(), Text.Encoding.UTF8)
+    reader.ReadToEnd()
+
 /// Route a parsed verb to the shared Commands core. Option values are validated here,
 /// before any config is loaded, so usage errors never depend on the environment.
 /// `--env` picks the environment (absent → the configured default), resolved inside
@@ -208,7 +226,7 @@ let private toWork (p: ParsedCommand) : Result<SeqClient -> SeqConfig.SeqEnviron
     let arg i = List.item i p.args // arity already checked by parseCommand
     let flag k = Map.tryFind k p.flags |> Option.defaultValue null
     let env = flag "env"
-    let json i = if arg i = "-" then Console.In.ReadToEnd() else arg i
+    let json i = if arg i = "-" then readStdin () else arg i
 
     match p.spec.name with
     | "query" -> Ok(fun c e -> Commands.query c e env (arg 0) (flag "from") (flag "to") (flag "signal"))
@@ -220,8 +238,8 @@ let private toWork (p: ParsedCommand) : Result<SeqClient -> SeqConfig.SeqEnviron
     | "alert" -> Ok(fun c e -> Commands.getAlert c e env (arg 0))
     | "alert-state" -> Ok(fun c e -> Commands.alertState c e env)
     | "list" -> Ok(fun c e -> Commands.listEntities c e env (arg 0) (flag "filter"))
-    | "get" -> Ok(fun c e -> Commands.getEntity c e env (arg 0) (arg 1))
-    | "template" -> Ok(fun c e -> Commands.getEntity c e env (arg 0) null)
+    | "get" -> Ok(fun c e -> Commands.getEntity c e env (arg 0) (arg 1) |> printableJson)
+    | "template" -> Ok(fun c e -> Commands.getEntity c e env (arg 0) null |> printableJson)
     | "create" -> Ok(fun c e -> Commands.createEntity c e env (arg 0) (json 1))
     | "update" -> Ok(fun c e -> Commands.updateEntity c e env (arg 0) (arg 1) (json 2))
     | "delete" -> Ok(fun c e -> Commands.deleteEntity c e env (arg 0) (arg 1))
